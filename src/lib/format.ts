@@ -76,11 +76,12 @@ export function classifyUrl(input: string): UrlKind {
   const host = url.hostname.replace(/^www\.|^m\.|^music\./, "");
   const href = url.toString();
   if (host === "youtu.be") {
-    return url.searchParams.get("list") ? { kind: "both", url: href } : { kind: "video", url: href };
+    return url.searchParams.get("list")
+      ? { kind: "both", url: href }
+      : { kind: "video", url: href };
   }
   if (host === "youtube.com" || host === "youtube-nocookie.com") {
-    const hasVideo =
-      url.searchParams.has("v") || /^\/(shorts|live|embed|v)\//.test(url.pathname);
+    const hasVideo = url.searchParams.has("v") || /^\/(shorts|live|embed|v)\//.test(url.pathname);
     const hasList = url.searchParams.has("list");
     if (hasVideo && hasList) return { kind: "both", url: href };
     if (hasVideo) return { kind: "video", url: href };

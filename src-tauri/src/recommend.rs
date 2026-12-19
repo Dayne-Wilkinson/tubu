@@ -349,16 +349,18 @@ pub fn format_spec(mode: Mode, video: Option<&VideoFormat>, audio: &[AudioFormat
 
 fn audio_label(a: &AudioFormat, info: &VideoInfo) -> String {
     let track = info.audio_tracks.iter().find(|t| t.key == a.track_key);
-    let lang = a.language.clone().unwrap_or_else(|| "audio".into());
-    let mut s = format!("Audio {lang}");
-    if let Some(t) = track {
+    let mut s = match a.language.as_deref() {
+        Some(lang) if lang != "und" => format!("{lang} audio"),
+        _ => "audio".to_string(),
+    };
+    if let Some(t) = track.filter(|_| info.audio_tracks.len() > 1) {
         if t.is_original {
             s.push_str(" (original)");
         } else if t.is_descriptive {
             s.push_str(" (descriptive)");
         }
     }
-    s.push_str(&format!(" {}", a.codec));
+    s.push_str(&format!(" · {}", a.codec));
     s
 }
 

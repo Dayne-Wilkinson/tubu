@@ -251,9 +251,18 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    pub fn delete_history(&self, id: i64) -> Result<()> {
-        self.conn.lock().unwrap().execute("DELETE FROM history WHERE id = ?1", params![id])?;
-        Ok(())
+    /// Deletes one entry; returns its video id when no other entry still references it.
+    pub fn delete_history(&self, id: i64) -> Result<Option<String>> {
+        let conn = self.conn.lock().unwrap();
+        let video_id: Option<String> = conn
+            .query_row("SELECT video_id FROM history WHERE id = ?1", params![id], |r| r.get(0))
+            .optional()?;
+        conn.execute("DELETE FROM history WHERE id = ?1", params![id])?;
+        let Some(video_id) = video_id else { return Ok(None) };
+        let still_used = conn
+            .prepare("SELECT 1 FROM history WHERE video_id = ?1 LIMIT 1")?
+            .exists(params![video_id])?;
+        Ok((!still_used).then_some(video_id))
     }
 
     pub fn clear_history(&self) -> Result<()> {
@@ -273,6 +282,24 @@ impl Store {
         }
         Ok(out)
     }
+}
+
+/// Drops video ids from a yt-dlp download archive (`<extractor> <id>` per line).
+pub fn remove_from_archive(path: &Path, ids: &[String]) -> Result<()> {
+    let Ok(text) = std::fs::read_to_string(path) else { return Ok(()) };
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|l| {
+            let id = l.split_whitespace().nth(1).unwrap_or("");
+            !l.trim().is_empty() && !ids.iter().any(|x| x == id)
+        })
+        .collect();
+    let mut out = kept.join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    std::fs::write(path, out)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -336,10 +363,20 @@ mod tests {
         assert_eq!(store.history(Some("cats"), 50, 0).unwrap().len(), 2);
         let ids = store.downloaded_ids(&["aaa".into(), "zzz".into()]).unwrap();
         assert!(ids.contains("aaa") && !ids.contains("zzz"));
-        let first = store.history(None, 1, 0).unwrap()[0].id;
-        store.delete_history(first).unwrap();
+        let first = store.history(None, 1, 0).unwrap()[0].clone();
+        assert_eq!(store.delete_history(first.id).unwrap(), Some(first.video_id));
         assert_eq!(store.history(None, 50, 0).unwrap().len(), 2);
         store.clear_history().unwrap();
         assert!(store.history(None, 50, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn archive_lines_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.txt");
+        std::fs::write(&path, "youtube aaa\nyoutube bbb\n\nyoutube ccc\n").unwrap();
+        remove_from_archive(&path, &["bbb".into()]).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "youtube aaa\nyoutube ccc\n");
+        remove_from_archive(&dir.path().join("missing.txt"), &["x".into()]).unwrap();
     }
 }

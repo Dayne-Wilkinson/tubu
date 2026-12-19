@@ -813,7 +813,8 @@ impl Queue {
                     }
                 }
                 LineEvent::PostProcess { name, status } => {
-                    if status == "started" {
+                    // Some post-processors (thumbnail conversion) run before the streams download.
+                    if status == "started" && (tracker.all_finished() || name.contains("Merger")) {
                         self.update(id, |j| {
                             j.status = JobStatus::Processing;
                             j.stage = postprocessor_label(&name).into();
@@ -905,6 +906,10 @@ impl Tracker {
 
     fn stream_index(&self, format_id: &str) -> Option<usize> {
         self.streams.iter().position(|s| s.format_id == format_id)
+    }
+
+    pub fn all_finished(&self) -> bool {
+        self.streams.iter().all(|s| self.finished.contains(&s.format_id))
     }
 
     pub fn on_progress(&mut self, format_id: Option<&str>, status: &str, downloaded: Option<u64>, total: Option<u64>, speed: Option<f64>) -> Snapshot {
@@ -1037,9 +1042,11 @@ mod tests {
         let s = t.on_progress(Some("251"), "downloading", Some(50), Some(100), Some(1e6));
         assert!((s.progress - 0.95).abs() < 1e-9);
         assert_eq!(s.index, 2);
+        assert!(!t.all_finished());
 
         let s = t.on_progress(Some("251"), "finished", Some(100), Some(100), None);
         assert!((s.progress - 1.0).abs() < 1e-9);
+        assert!(t.all_finished());
     }
 
     #[test]

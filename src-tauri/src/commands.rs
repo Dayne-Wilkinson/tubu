@@ -11,7 +11,7 @@ use crate::probe::{self, PlaylistInfo, ProbeCache, VideoInfo};
 use crate::queue::{Job, NewJob, Queue};
 use crate::recommend::{self, Plan};
 use crate::settings::Settings;
-use crate::store::{HistoryEntry, Store};
+use crate::store::{self, HistoryEntry, Store};
 use crate::tools::{ToolId, ToolManager, ToolStatus, UpdateInfo};
 use crate::util;
 
@@ -293,12 +293,20 @@ pub fn list_history(
 
 #[tauri::command]
 pub fn delete_history(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
-    state.store.delete_history(id).map_err(err)
+    if let Some(video_id) = state.store.delete_history(id).map_err(err)? {
+        store::remove_from_archive(&state.paths.archive_path, &[video_id]).map_err(err)?;
+    }
+    Ok(())
 }
 
+/// Clears the history and the yt-dlp archive so nothing is skipped as "already downloaded".
 #[tauri::command]
 pub fn clear_history(state: State<'_, AppState>) -> CmdResult<()> {
-    state.store.clear_history().map_err(err)
+    state.store.clear_history().map_err(err)?;
+    match std::fs::remove_file(&state.paths.archive_path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
 }
 
 // ----- shell -----
