@@ -1,0 +1,10 @@
+{
+  "id": "ccccccccccc",
+  "title": "Old Combined Video",
+  "webpage_url": "https://www.youtube.com/watch?v=ccccccccccc",
+  "duration": 95,
+  "formats": [
+    { "format_id": "17", "ext": "3gp", "vcodec": "mp4v.20.3", "acodec": "mp4a.40.2", "width": 176, "height": 144, "tbr": 80 },
+    { "format_id": "18", "ext": "mp4", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "width": 640, "height": 360, "tbr": 500, "filesize": 6000000 }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "_type": "video",
+  "id": "aaaaaaaaaaa",
+  "title": "Basic Test Video",
+  "webpage_url": "https://www.youtube.com/watch?v=aaaaaaaaaaa",
+  "original_url": "https://youtu.be/aaaaaaaaaaa",
+  "channel": "Test Channel",
+  "uploader": "Test Channel",
+  "duration": 634,
+  "thumbnail": "https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg",
+  "upload_date": "20240115",
+  "view_count": 123456,
+  "live_status": "not_live",
+  "language": "en",
+  "chapters": [
+    { "start_time": 0, "end_time": 300, "title": "Intro" },
+    { "start_time": 300, "end_time": 634, "title": "Main" }
+  ],
+  "formats": [
+    { "format_id": "sb0", "ext": "mhtml", "vcodec": "none", "acodec": "none", "format_note": "storyboard", "protocol": "mhtml" },
+    { "format_id": "18", "ext": "mp4", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "width": 640, "height": 360, "fps": 30, "tbr": 500, "filesize_approx": 40000000, "protocol": "https" },
+    { "format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129.5, "asr": 44100, "audio_channels": 2, "filesize": 10260000, "format_note": "English original (default), medium", "language": "en", "language_preference": 10, "protocol": "https" },
+    { "format_id": "251", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 135.2, "asr": 48000, "audio_channels": 2, "filesize": 10710000, "format_note": "English original (default), medium", "language": "en", "language_preference": 10, "protocol": "https" },
+    { "format_id": "136", "ext": "mp4", "vcodec": "avc1.4d401f", "acodec": "none", "width": 1280, "height": 720, "fps": 30, "tbr": 1500, "vbr": 1500, "filesize": 118000000, "dynamic_range": "SDR", "protocol": "https" },
+    { "format_id": "137", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "width": 1920, "height": 1080, "fps": 30, "tbr": 4000, "vbr": 4000, "filesize": 317000000, "dynamic_range": "SDR", "protocol": "https" },
+    { "format_id": "248", "ext": "webm", "vcodec": "vp9", "acodec": "none", "width": 1920, "height": 1080, "fps": 30, "tbr": 2600, "vbr": 2600, "filesize": 206000000, "dynamic_range": "SDR", "protocol": "https" },
+    { "format_id": "399", "ext": "mp4", "vcodec": "av01.0.08M.08", "acodec": "none", "width": 1920, "height": 1080, "fps": 30, "tbr": 2200, "vbr": 2200, "filesize": 174000000, "dynamic_range": "SDR", "protocol": "https" },
+    { "format_id": "313", "ext": "webm", "vcodec": "vp9", "acodec": "none", "width": 3840, "height": 2160, "fps": 30, "tbr": 17000, "vbr": 17000, "filesize": 1347000000, "dynamic_range": "SDR", "protocol": "https" },
+    { "format_id": "401", "ext": "mp4", "vcodec": "av01.0.12M.08", "acodec": "none", "width": 3840, "height": 2160, "fps": 30, "tbr": 12000, "vbr": 12000, "filesize": 951000000, "dynamic_range": "SDR", "protocol": "https" }
+  ],
+  "subtitles": {
+    "en": [
+      { "ext": "json3", "name": "English" },
+      { "ext": "vtt", "name": "English" }
+    ],
+    "live_chat": [{ "ext": "json", "name": "Live chat" }]
+  },
+  "automatic_captions": {
+    "en-orig": [{ "ext": "vtt", "name": "English (Original)" }],
+    "en": [{ "ext": "vtt", "name": "English" }],
+    "fr": [{ "ext": "vtt", "name": "French" }],
+    "de": [{ "ext": "vtt", "name": "German" }]
+  }
+}

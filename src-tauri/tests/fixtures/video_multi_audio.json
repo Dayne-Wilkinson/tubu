@@ -1,0 +1,36 @@
+{
+  "_type": "video",
+  "id": "bbbbbbbbbbb",
+  "title": "Multi Audio Test",
+  "webpage_url": "https://www.youtube.com/watch?v=bbbbbbbbbbb",
+  "channel": "Dub Channel",
+  "duration": 300,
+  "thumbnails": [
+    { "url": "https://i.ytimg.com/vi/bbbbbbbbbbb/default.jpg", "width": 120, "height": 90, "preference": -10 },
+    { "url": "https://i.ytimg.com/vi/bbbbbbbbbbb/maxresdefault.jpg", "width": 1280, "height": 720, "preference": 0 }
+  ],
+  "language": "en-US",
+  "formats": [
+    { "format_id": "140-0", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129, "filesize": 4800000, "format_note": "English (US) original (default), medium", "language": "en-US", "language_preference": 10 },
+    { "format_id": "251-0", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 132, "filesize": 4900000, "format_note": "English (US) original (default), medium", "language": "en-US", "language_preference": 10 },
+    { "format_id": "251-drc", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 133, "filesize": 4950000, "format_note": "English (US) original (default), medium, DRC", "language": "en-US", "language_preference": 10 },
+    { "format_id": "140-1", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129, "filesize": 4800000, "format_note": "Spanish, medium", "language": "es", "language_preference": -1 },
+    { "format_id": "251-1", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 120, "filesize": 4500000, "format_note": "Spanish, medium", "language": "es", "language_preference": -1 },
+    { "format_id": "251-2", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 118, "filesize": 4400000, "format_note": "French dubbed-auto, medium", "language": "fr", "language_preference": -1 },
+    { "format_id": "251-3", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 110, "filesize": 4100000, "format_note": "English (US) descriptive, medium", "language": "en-US", "language_preference": -10 },
+    { "format_id": "137", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "width": 1920, "height": 1080, "fps": 60, "tbr": 6000, "filesize": 225000000, "dynamic_range": "SDR" },
+    { "format_id": "303", "ext": "webm", "vcodec": "vp9", "acodec": "none", "width": 1920, "height": 1080, "fps": 60, "tbr": 4400, "filesize": 165000000, "dynamic_range": "SDR" },
+    { "format_id": "337", "ext": "webm", "vcodec": "vp09.02.51.10.01.09.16.09.00", "acodec": "none", "width": 3840, "height": 2160, "fps": 60, "tbr": 30000, "filesize": 1125000000, "dynamic_range": "HDR10" },
+    { "format_id": "315", "ext": "webm", "vcodec": "vp9", "acodec": "none", "width": 3840, "height": 2160, "fps": 60, "tbr": 26000, "filesize": 975000000, "dynamic_range": "SDR" }
+  ],
+  "subtitles": {
+    "en-US": [{ "ext": "vtt", "name": "English (United States)" }],
+    "es": [{ "ext": "vtt", "name": "Spanish" }],
+    "fr": [{ "ext": "vtt", "name": "French" }],
+    "ja": [{ "ext": "vtt", "name": "Japanese" }]
+  },
+  "automatic_captions": {
+    "en-orig": [{ "ext": "vtt", "name": "English (United States) (Original)" }],
+    "es": [{ "ext": "vtt", "name": "Spanish" }]
+  }
+}

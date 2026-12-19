@@ -1,0 +1,37 @@
+{
+  "_type": "playlist",
+  "id": "PLtest000000000000",
+  "title": "Test Playlist",
+  "channel": "Test Channel",
+  "webpage_url": "https://www.youtube.com/playlist?list=PLtest000000000000",
+  "playlist_count": 3,
+  "entries": [
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "vid00000001",
+      "url": "https://www.youtube.com/watch?v=vid00000001",
+      "title": "First Video",
+      "duration": 120,
+      "channel": "Test Channel",
+      "thumbnails": [{ "url": "https://i.ytimg.com/vi/vid00000001/hqdefault.jpg", "width": 480, "height": 360 }]
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "vid00000002",
+      "url": "https://www.youtube.com/watch?v=vid00000002",
+      "title": "Second Video",
+      "duration": 3600.5,
+      "channel": "Test Channel"
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "vid00000003",
+      "url": "https://www.youtube.com/watch?v=vid00000003",
+      "title": "[Private video]",
+      "duration": null
+    }
+  ]
+}
