@@ -4,6 +4,24 @@ A fast, good-looking YouTube downloader for Windows, Linux and macOS, built with
 
 Paste a link and Tubu picks the best quality, keeps every audio track and subtitle, and merges it all into one file. Everything can be customised when you want more control.
 
+## Screenshots
+
+New download:
+
+![Tubu new download screen](docs/screenshots/new-download.png)
+
+A fetched video, with the recommended quality, audio tracks and subtitles:
+
+![Tubu video details after fetching a link](docs/screenshots/video.png)
+
+Download queue:
+
+![Tubu downloads queue with a finished job](docs/screenshots/downloads.png)
+
+Settings:
+
+![Tubu settings](docs/screenshots/settings.png)
+
 ## Features
 
 - **Everything by default**: best video, every audio language, all subtitles, chapters, metadata and cover art in a single MKV.
