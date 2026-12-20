@@ -617,6 +617,9 @@ impl Queue {
                     format!("Failed ({kind:?}); retrying automatically in {}s ({attempt} of {})", plan.delay, plan.limit),
                 );
                 self.update(id, |j| {
+                    if matches!(j.status, JobStatus::Paused | JobStatus::Cancelled) {
+                        return;
+                    }
                     j.status = JobStatus::Queued;
                     j.stage = format!("Waiting to retry ({attempt} of {})", plan.limit);
                     j.error = Some(msg);
@@ -637,6 +640,9 @@ impl Queue {
             }
             None => {
                 self.update(id, |j| {
+                    if matches!(j.status, JobStatus::Paused | JobStatus::Cancelled) {
+                        return;
+                    }
                     j.status = JobStatus::Failed;
                     j.stage = "Failed".into();
                     j.error = Some(msg);
