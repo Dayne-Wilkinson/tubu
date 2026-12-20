@@ -177,6 +177,7 @@ pub fn run() {
             commands::pause_all,
             commands::resume_all,
             commands::job_log,
+            commands::queue_backoff,
             commands::list_presets,
             commands::save_preset,
             commands::delete_preset,

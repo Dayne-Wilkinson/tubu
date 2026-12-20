@@ -29,6 +29,7 @@ const EMIT_INTERVAL: Duration = Duration::from_millis(250);
 const THROTTLE_SPEED: f64 = 150.0 * 1024.0;
 const THROTTLE_RECOVER: f64 = 400.0 * 1024.0;
 const THROTTLE_AFTER: Duration = Duration::from_secs(8);
+const ARIA2_MARKER: &str = ".aria2-used";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -292,6 +293,22 @@ impl Queue {
         let seq = inner.next_seq;
         inner.next_seq += 1;
         seq
+    }
+
+    pub fn backoff(&self) -> Backoff {
+        self.inner.lock().unwrap().backoff.clone()
+    }
+
+    fn update_backoff(&self, f: impl FnOnce(&mut Backoff)) {
+        let changed = {
+            let mut inner = self.inner.lock().unwrap();
+            let before = inner.backoff.clone();
+            f(&mut inner.backoff);
+            (inner.backoff != before).then(|| inner.backoff.clone())
+        };
+        if let Some(b) = changed {
+            let _ = self.app.emit("queue://backoff", &b);
+        }
     }
 
     // ----- public API -----
@@ -561,24 +578,68 @@ impl Queue {
                     j.finished_at = Some(now);
                 });
             }
-            (None, Ok(())) => {}
-            (None, Err(e)) => {
-                let msg = format!("{e:#}");
-                log::warn!("job {id} failed: {msg}");
+            (None, Ok(())) => {
+                if self.list().iter().any(|j| j.id == id && j.status == JobStatus::Completed && !j.skipped) {
+                    self.update_backoff(Backoff::on_success);
+                }
+            }
+            (None, Err(e)) => self.handle_failure(id, format!("{e:#}"), now),
+        }
+        if remove_after {
+            self.remove_now(id);
+        }
+        self.wake.notify_one();
+    }
+
+    fn handle_failure(&self, id: u64, msg: String, now: i64) {
+        log::warn!("job {id} failed: {msg}");
+        let kind = retry::classify(&msg);
+        if kind == FailureKind::RateLimited {
+            self.update_backoff(|b| b.on_rate_limited(now));
+        }
+        let max = self.store.settings().map(|s| s.auto_retries).unwrap_or(0);
+        let Some(job) = self.list().into_iter().find(|j| j.id == id) else {
+            return;
+        };
+        match retry::plan_retry(kind, job.retries, max) {
+            Some(plan) => {
+                if plan.clean {
+                    let _ = std::fs::remove_dir_all(self.paths.job_temp_dir(id));
+                }
+                self.probes.invalidate(&job.url);
+                let seq = self.take_seq();
+                let attempt = job.retries + 1;
+                self.log(
+                    id,
+                    format!("Failed ({kind:?}); retrying automatically in {}s ({attempt} of {})", plan.delay, plan.limit),
+                );
+                self.update(id, |j| {
+                    j.status = JobStatus::Queued;
+                    j.stage = format!("Waiting to retry ({attempt} of {})", plan.limit);
+                    j.error = Some(msg);
+                    j.failure = Some(kind);
+                    j.retries = attempt;
+                    j.retry_limit = plan.limit;
+                    j.slow_mode |= plan.slow;
+                    j.retry_at = Some(now + plan.delay);
+                    j.queue_seq = seq;
+                    j.speed = None;
+                    j.eta = None;
+                    j.throttled = false;
+                });
+            }
+            None => {
                 self.update(id, |j| {
                     j.status = JobStatus::Failed;
                     j.stage = "Failed".into();
                     j.error = Some(msg);
+                    j.failure = Some(kind);
                     j.speed = None;
                     j.eta = None;
                     j.finished_at = Some(now);
                 });
             }
         }
-        if remove_after {
-            self.remove_now(id);
-        }
-        self.wake.notify_one();
     }
 
     async fn probe_cancellable(&self, id: u64, url: &str, fresh: bool) -> Result<Option<Probed>> {
@@ -615,14 +676,15 @@ impl Queue {
         std::fs::create_dir_all(&output_dir)
             .map_err(|e| anyhow!("can't create {}: {e}", output_dir.display()))?;
         let temp_dir = self.paths.job_temp_dir(id);
-        std::fs::create_dir_all(&temp_dir)?;
         let print_file = temp_dir.join("filepath.txt");
 
         let template = match &job.playlist {
             Some(pl) => args::playlist_template(pl.index, pl.total, settings.playlist_numbering, &settings.filename_template),
             None => settings.filename_template.clone(),
         };
-        let mut aria2 = (settings.use_aria2 && self.tools.locate(ToolId::Aria2).is_some()).then_some(settings.aria2_connections);
+        let slow = job.slow_mode || self.inner.lock().unwrap().backoff.slow;
+        let mut aria2 =
+            (!slow && settings.use_aria2 && self.tools.locate(ToolId::Aria2).is_some()).then_some(settings.aria2_connections);
         let mut refreshed = false;
         let mut extra_warnings: Vec<String> = Vec::new();
         let ffmpeg_dir = self.tools.locate(ToolId::Ffmpeg).and_then(|p| p.parent().map(Path::to_path_buf));
@@ -644,8 +706,10 @@ impl Queue {
                 j.stream_count = plan.streams.len().max(1);
                 j.status = JobStatus::Downloading;
                 j.stage = "Starting download".into();
+                j.slow_mode = slow;
             });
 
+            prepare_temp_dir(&temp_dir, aria2.is_some())?;
             let _ = std::fs::remove_file(&print_file);
             let input = if probe::info_path_ok(&probed) {
                 Input::InfoJson(&probed.info_path)
@@ -663,7 +727,7 @@ impl Queue {
                 rate_limit: settings.rate_limit.as_deref(),
                 archive: archive.as_deref(),
                 print_file: &print_file,
-                slow: false,
+                slow,
             };
             let argv = args::build_args(&ctx, &plan, &job.options);
             self.log(id, format!("$ yt-dlp {}", argv.join(" ")));
@@ -738,6 +802,8 @@ impl Queue {
             j.speed = None;
             j.eta = None;
             j.throttled = false;
+            j.error = None;
+            j.failure = None;
             j.output_path = output_path;
             j.file_size = file_size;
             if let Some(size) = file_size {
@@ -904,6 +970,20 @@ impl Queue {
             Ok(RunResult::Failed(msg))
         }
     }
+}
+
+/// aria2c and yt-dlp's own downloader leave incompatible partial files, so a run that
+/// stops using aria2c starts from an empty temp folder.
+fn prepare_temp_dir(dir: &Path, aria2: bool) -> std::io::Result<()> {
+    let marker = dir.join(ARIA2_MARKER);
+    if !aria2 && marker.exists() {
+        std::fs::remove_dir_all(dir)?;
+    }
+    std::fs::create_dir_all(dir)?;
+    if aria2 {
+        std::fs::write(&marker, b"")?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1122,5 +1202,23 @@ mod tests {
         assert!(JobStatus::Downloading.is_active());
         assert!(!JobStatus::Paused.is_active());
         assert!(JobStatus::Failed.is_finished());
+    }
+
+    #[test]
+    fn switching_away_from_aria2_clears_partials() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("job-1");
+        prepare_temp_dir(&dir, true).unwrap();
+        std::fs::write(dir.join("a.f401.mp4"), b"partial").unwrap();
+        prepare_temp_dir(&dir, true).unwrap();
+        assert!(dir.join("a.f401.mp4").exists());
+
+        prepare_temp_dir(&dir, false).unwrap();
+        assert!(dir.is_dir());
+        assert!(!dir.join("a.f401.mp4").exists());
+
+        std::fs::write(dir.join("a.f401.mp4.part"), b"partial").unwrap();
+        prepare_temp_dir(&dir, false).unwrap();
+        assert!(dir.join("a.f401.mp4.part").exists());
     }
 }

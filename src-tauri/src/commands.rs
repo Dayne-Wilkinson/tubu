@@ -11,6 +11,7 @@ use crate::paths::AppPaths;
 use crate::probe::{self, PlaylistInfo, ProbeCache, VideoInfo};
 use crate::queue::{Job, NewJob, Queue};
 use crate::recommend::{self, Plan};
+use crate::retry::Backoff;
 use crate::settings::Settings;
 use crate::store::{self, HistoryEntry, Store};
 use crate::tools::{ToolId, ToolManager, ToolStatus, UpdateInfo};
@@ -246,6 +247,11 @@ pub fn resume_all(state: State<'_, AppState>) {
 #[tauri::command]
 pub fn job_log(state: State<'_, AppState>, id: u64) -> Vec<String> {
     state.queue.logs(id)
+}
+
+#[tauri::command]
+pub fn queue_backoff(state: State<'_, AppState>) -> Backoff {
+    state.queue.backoff()
 }
 
 // ----- presets -----
