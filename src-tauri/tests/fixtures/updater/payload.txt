@@ -1,0 +1,1 @@
+Tubu updater signature fixture. Signed with the release key to prove the configured public key matches it.

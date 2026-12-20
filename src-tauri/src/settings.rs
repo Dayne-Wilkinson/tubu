@@ -17,6 +17,8 @@ pub struct Settings {
     pub theme: String,
     pub auto_update_ytdlp: bool,
     pub last_update_check: Option<i64>,
+    /// Check for new Tubu versions and download them in the background.
+    pub auto_update_app: bool,
     /// Output template for single videos (yt-dlp syntax).
     pub filename_template: String,
     pub playlist_subfolder: bool,
@@ -41,6 +43,7 @@ impl Default for Settings {
             theme: "dark".into(),
             auto_update_ytdlp: true,
             last_update_check: None,
+            auto_update_app: true,
             filename_template: "%(title)s [%(id)s].%(ext)s".into(),
             playlist_subfolder: true,
             playlist_numbering: true,
@@ -79,6 +82,7 @@ mod tests {
         assert_eq!(s.max_concurrent, 5);
         assert_eq!(s.fragments, 8);
         assert!(s.use_archive);
+        assert!(s.auto_update_app);
     }
 
     #[test]

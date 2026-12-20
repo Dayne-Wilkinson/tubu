@@ -4,6 +4,7 @@ import { useApp, type View } from "@/store/app";
 import { isActive } from "@/lib/options";
 import { formatSpeed } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { UpdateSidebarCard } from "@/features/update/UpdateUi";
 
 const NAV: { view: View; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { view: "add", label: "New download", icon: PlusCircle },
@@ -85,6 +86,7 @@ export function Sidebar() {
       </nav>
 
       <div className="mt-auto space-y-3 p-4">
+        <UpdateSidebarCard />
         {active.length > 0 && (
           <button
             onClick={() => setView("downloads")}

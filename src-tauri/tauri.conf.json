@@ -47,5 +47,13 @@
     "linux": {
       "deb": { "depends": [] }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU0NDE2N0UyMDQ0OTUwMjIKUldRaVVFa0U0bWRCVkZWeHk1K3dHTSsvVmJCeTkzQi9vcTQ0OHpoQnZKSTliSGlBRjIwRXlKVkMK",
+      "endpoints": ["https://github.com/Dayne-Wilkinson/tubu/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
   }
 }

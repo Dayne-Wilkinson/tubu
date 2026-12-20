@@ -38,11 +38,14 @@ which = "8"
 anyhow = "1"
 thiserror = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tauri-plugin-updater = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
+base64 = "0.23.1"
+minisign-verify = "0.3.2"
 tempfile = "3"
 
 # https://tauri.app/concept/size/#cargo-configuration

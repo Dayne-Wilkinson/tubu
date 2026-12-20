@@ -283,6 +283,7 @@ export interface Settings {
   theme: "dark" | "light" | "system" | string;
   autoUpdateYtdlp: boolean;
   lastUpdateCheck: number | null;
+  autoUpdateApp: boolean;
   filenameTemplate: string;
   playlistSubfolder: boolean;
   playlistNumbering: boolean;
@@ -301,4 +302,23 @@ export interface AppInfo {
   defaultDownloadDir: string;
   os: string;
   arch: string;
+  /** Development build: Tubu doesn't check for or install its own updates. */
+  debug: boolean;
+}
+
+/** How this copy of Tubu applies an update. "manual" means download it from the releases page. */
+export type AppUpdateMode = "installer" | "portable" | "manual";
+
+export interface AppUpdate {
+  version: string;
+  currentVersion: string;
+  mode: AppUpdateMode;
+  releaseUrl: string;
+  /** Downloaded and waiting for a restart. */
+  ready: boolean;
+}
+
+export interface AppUpdateProgress {
+  downloaded: number;
+  total: number | null;
 }

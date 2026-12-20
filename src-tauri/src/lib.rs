@@ -1,3 +1,4 @@
+pub mod app_update;
 pub mod args;
 pub mod commands;
 pub mod options;
@@ -18,6 +19,7 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent};
 use tauri_plugin_log::{Target, TargetKind};
 
+use app_update::AppUpdater;
 use commands::AppState;
 use paths::AppPaths;
 use probe::ProbeCache;
@@ -114,6 +116,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
             let paths = AppPaths::resolve(app.path().app_data_dir()?)?;
@@ -134,6 +137,8 @@ pub fn run() {
             }
 
             clean_job_temp(&paths);
+            app_update::cleanup_after_update(paths.portable);
+            let updater = Arc::new(AppUpdater::new(paths.portable));
             let tools = Arc::new(ToolManager::new(paths.clone(), &settings.tool_overrides));
             let probes = Arc::new(ProbeCache::new(paths.probe_dir()));
             let queue = Queue::new(handle.clone(), tools.clone(), store.clone(), probes.clone(), paths.clone());
@@ -145,6 +150,7 @@ pub fn run() {
                 tools,
                 probes,
                 queue,
+                updater,
                 default_download_dir,
             });
             Ok(())
@@ -180,16 +186,30 @@ pub fn run() {
             commands::open_path,
             commands::reveal_path,
             commands::open_url,
+            commands::app_update_check,
+            commands::app_update_download,
+            commands::app_update_install,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
     app.run(|app, event| {
-        if let RunEvent::Exit = event
-            && let Some(state) = app.try_state::<AppState>()
-        {
-            let queue = state.queue.clone();
-            tauri::async_runtime::block_on(async move { queue.shutdown().await });
+        if let RunEvent::Exit = event {
+            if let Some(state) = app.try_state::<AppState>() {
+                let queue = state.queue.clone();
+                tauri::async_runtime::block_on(async move { queue.shutdown().await });
+            }
+            if let Some(exe) = app_update::take_relaunch() {
+                // Releases the single-instance lock so the new process doesn't hand off to us.
+                app.cleanup_before_exit();
+                let mut cmd = std::process::Command::new(&exe);
+                if let Some(dir) = exe.parent() {
+                    cmd.current_dir(dir);
+                }
+                if let Err(e) = cmd.spawn() {
+                    log::error!("couldn't restart {}: {e}", exe.display());
+                }
+            }
         }
     });
 }

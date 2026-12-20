@@ -19,7 +19,9 @@ import { DownloadsScreen } from "@/features/downloads/DownloadsScreen";
 import { HistoryScreen } from "@/features/history/HistoryScreen";
 import { PresetsScreen } from "@/features/presets/PresetsScreen";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
+import { UpdateRestartDialog } from "@/features/update/UpdateUi";
 import { missingRequiredTools, useApp, type View } from "@/store/app";
+import { useAppUpdates } from "@/store/update";
 import { classifyUrl } from "@/lib/format";
 import { isActive } from "@/lib/options";
 import { cn } from "@/lib/utils";
@@ -90,6 +92,7 @@ function Shell() {
   const view = useApp((s) => s.view);
   const { asking, setAsking } = useCloseGuard();
   useGlobalPaste();
+  useAppUpdates();
   const activeCount = useApp(
     (s) => s.jobs.filter((j) => isActive(j) || j.status === "queued").length,
   );
@@ -135,6 +138,7 @@ function Shell() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <UpdateRestartDialog />
     </div>
   );
 }

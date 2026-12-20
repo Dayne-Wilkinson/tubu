@@ -5,6 +5,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::app_update::{AppUpdate, AppUpdater};
 use crate::options::{DownloadOptions, Preset};
 use crate::paths::AppPaths;
 use crate::probe::{self, PlaylistInfo, ProbeCache, VideoInfo};
@@ -21,6 +22,7 @@ pub struct AppState {
     pub tools: Arc<ToolManager>,
     pub probes: Arc<ProbeCache>,
     pub queue: Arc<Queue>,
+    pub updater: Arc<AppUpdater>,
     pub default_download_dir: String,
 }
 
@@ -41,6 +43,7 @@ pub struct AppInfo {
     default_download_dir: String,
     os: &'static str,
     arch: &'static str,
+    debug: bool,
 }
 
 #[tauri::command]
@@ -54,6 +57,7 @@ pub fn app_info(state: State<'_, AppState>) -> AppInfo {
         default_download_dir: state.default_download_dir.clone(),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
+        debug: cfg!(debug_assertions),
     }
 }
 
@@ -336,4 +340,21 @@ pub fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
         return Err("only web links can be opened".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+// ----- app updates -----
+
+#[tauri::command]
+pub async fn app_update_check(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Option<AppUpdate>> {
+    state.updater.check(&app).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn app_update_download(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.updater.download(&app).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn app_update_install(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.updater.install(&app, &state.queue).await.map_err(err)
 }

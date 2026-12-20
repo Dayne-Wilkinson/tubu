@@ -30,6 +30,7 @@ import { formatBytes, formatDate } from "@/lib/format";
 import type { Settings, ToolStatus, UpdateInfo } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { cn } from "@/lib/utils";
+import { UpdateSettingsRows } from "@/features/update/UpdateUi";
 
 const DEFAULT_TEMPLATE = "%(title)s [%(id)s].%(ext)s";
 
@@ -454,6 +455,7 @@ export function SettingsScreen() {
             GitHub
           </Button>
         </FieldRow>
+        <UpdateSettingsRows />
         <FieldRow
           label={info.portable ? "Portable mode" : "Installed mode"}
           hint={

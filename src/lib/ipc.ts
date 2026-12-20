@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppInfo,
+  AppUpdate,
+  AppUpdateProgress,
   DownloadOptions,
   HistoryEntry,
   Job,
@@ -61,6 +63,10 @@ export const api = {
   openPath: (path: string) => invoke<void>("open_path", { path }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+
+  checkAppUpdate: () => invoke<AppUpdate | null>("app_update_check"),
+  downloadAppUpdate: () => invoke<void>("app_update_download"),
+  installAppUpdate: () => invoke<void>("app_update_install"),
 };
 
 export interface ToolUpdated {
@@ -77,6 +83,8 @@ export const events = {
     listen<ToolProgress>("tools://progress", (e) => cb(e.payload)),
   onToolUpdated: (cb: (u: ToolUpdated) => void): Promise<UnlistenFn> =>
     listen<ToolUpdated>("tools://updated", (e) => cb(e.payload)),
+  onAppUpdateProgress: (cb: (p: AppUpdateProgress) => void): Promise<UnlistenFn> =>
+    listen<AppUpdateProgress>("app-update://progress", (e) => cb(e.payload)),
 };
 
 /** Tauri command errors arrive as plain strings. */
