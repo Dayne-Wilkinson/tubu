@@ -374,7 +374,7 @@ impl Queue {
     pub fn pause(&self, id: u64) {
         if !self.request_stop(id, StopReason::Pause) {
             self.update(id, |j| {
-                if j.status == JobStatus::Queued {
+                if j.status == JobStatus::Queued || j.status.is_active() {
                     j.status = JobStatus::Paused;
                     j.stage = "Paused".into();
                 }
@@ -403,7 +403,7 @@ impl Queue {
     pub fn cancel(&self, id: u64) {
         if !self.request_stop(id, StopReason::Cancel) {
             let cancelled = self.update(id, |j| {
-                if matches!(j.status, JobStatus::Queued | JobStatus::Paused) {
+                if matches!(j.status, JobStatus::Queued | JobStatus::Paused) || j.status.is_active() {
                     j.status = JobStatus::Cancelled;
                     j.stage = "Cancelled".into();
                     j.speed = None;
@@ -580,7 +580,7 @@ impl Queue {
             }
             (None, Ok(())) => {
                 if self.list().iter().any(|j| j.id == id && j.status == JobStatus::Completed && !j.skipped) {
-                    self.update_backoff(Backoff::on_success);
+                    self.update_backoff(|b| b.on_success(now));
                 }
             }
             (None, Err(e)) => self.handle_failure(id, format!("{e:#}"), now),
@@ -601,6 +601,9 @@ impl Queue {
         let Some(job) = self.list().into_iter().find(|j| j.id == id) else {
             return;
         };
+        if matches!(job.status, JobStatus::Paused | JobStatus::Cancelled) {
+            return;
+        }
         match retry::plan_retry(kind, job.retries, max) {
             Some(plan) => {
                 if plan.clean {
@@ -626,6 +629,10 @@ impl Queue {
                     j.speed = None;
                     j.eta = None;
                     j.throttled = false;
+                    j.progress = 0.0;
+                    j.downloaded = 0;
+                    j.stream_index = 0;
+                    j.stream_label = None;
                 });
             }
             None => {

@@ -151,7 +151,10 @@ impl Backoff {
         self.cooldown_until = Some(now + secs);
     }
 
-    pub fn on_success(&mut self) {
+    pub fn on_success(&mut self, now: i64) {
+        if self.cooling(now) {
+            return;
+        }
         if !self.slow {
             return;
         }
@@ -299,20 +302,36 @@ mod tests {
     fn recovers_after_three_successes() {
         let mut b = Backoff::default();
         b.on_rate_limited(0);
-        b.on_success();
-        b.on_success();
+        b.on_success(120);
+        b.on_success(120);
         b.on_rate_limited(500);
-        b.on_success();
-        b.on_success();
+        b.on_success(740);
+        b.on_success(740);
         assert!(b.slow);
-        b.on_success();
+        b.on_success(740);
+        assert_eq!(b, Backoff::default());
+    }
+
+    #[test]
+    fn in_flight_successes_do_not_end_cooldown() {
+        let mut b = Backoff::default();
+        b.on_rate_limited(1000);
+        assert_eq!(b.cooldown_until, Some(1120));
+        b.on_success(1050);
+        b.on_success(1050);
+        b.on_success(1050);
+        assert!(b.slow);
+        assert_eq!(b.cooldown_until, Some(1120));
+        b.on_success(1120);
+        b.on_success(1120);
+        b.on_success(1120);
         assert_eq!(b, Backoff::default());
     }
 
     #[test]
     fn success_without_backoff_changes_nothing() {
         let mut b = Backoff::default();
-        b.on_success();
+        b.on_success(0);
         assert_eq!(b, Backoff::default());
     }
 
