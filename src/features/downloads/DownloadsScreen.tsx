@@ -27,6 +27,7 @@ import { LogDialog } from "./LogDialog";
 import { api, errorMessage } from "@/lib/ipc";
 import { formatBytes, formatEta, formatSpeed } from "@/lib/format";
 import { isActive, isFinished } from "@/lib/options";
+import { backoffMessage, retryLabel, retryWaitText } from "@/lib/retry";
 import type { Job } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { cn } from "@/lib/utils";
@@ -56,7 +57,7 @@ function sortJobs(jobs: Job[]): Job[] {
     const d = ORDER[a.status] - ORDER[b.status];
     if (d !== 0) return d;
     if (isFinished(a)) return (b.finishedAt ?? 0) - (a.finishedAt ?? 0);
-    return a.id - b.id;
+    return a.queueSeq - b.queueSeq;
   });
 }
 
@@ -66,6 +67,19 @@ async function run(action: () => Promise<unknown>, failure: string) {
   } catch (e) {
     toast.error(failure, { description: errorMessage(e) });
   }
+}
+
+/** Current epoch seconds, ticking once a second while `active`. */
+function useNowSecs(active: boolean): number {
+  const [now, setNow] = React.useState(() => Math.floor(Date.now() / 1000));
+  React.useEffect(() => {
+    if (!active) return;
+    const tick = () => setNow(Math.floor(Date.now() / 1000));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
 }
 
 function StatCard({
@@ -107,16 +121,18 @@ function statusBadge(job: Job) {
     case "paused":
       return <Badge variant="warning">Paused</Badge>;
     case "queued":
-      return <Badge variant="secondary">Queued</Badge>;
+      return <Badge variant="secondary">{job.retries > 0 ? "Retry queued" : "Queued"}</Badge>;
     default:
       return null;
   }
 }
 
-function JobRow({ job, onLog }: { job: Job; onLog: (job: Job) => void }) {
+function JobRow({ job, now, onLog }: { job: Job; now: number; onLog: (job: Job) => void }) {
   const active = isActive(job);
   const finished = isFinished(job);
   const processing = job.status === "processing";
+  const retry = retryLabel(job);
+  const waitText = retryWaitText(job, now);
 
   const details: React.ReactNode[] = [];
   if (active && job.status === "downloading") {
@@ -171,6 +187,12 @@ function JobRow({ job, onLog }: { job: Job; onLog: (job: Job) => void }) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
+            {retry && (
+              <Badge variant="outline">
+                <RotateCcw />
+                {retry}
+              </Badge>
+            )}
             {job.throttled && (
               <Tooltip content="YouTube is only serving this video at playback speed. Tubu keeps going; it'll just take as long as the video plays.">
                 <Badge variant="warning">
@@ -215,7 +237,8 @@ function JobRow({ job, onLog }: { job: Job; onLog: (job: Job) => void }) {
 
         <div className="flex min-h-5 items-center gap-3 text-xs text-muted-foreground">
           {active && <span className="font-medium text-foreground/80">{job.stage}</span>}
-          {job.status === "failed" && job.error && (
+          {waitText && <span className="font-medium text-foreground/80">{waitText}</span>}
+          {(job.status === "failed" || waitText) && job.error && (
             <span className="line-clamp-2 text-destructive selectable" title={job.error}>
               {job.error}
             </span>
@@ -321,6 +344,10 @@ export function DownloadsScreen() {
   const setView = useApp((s) => s.setView);
   const [filter, setFilter] = React.useState<Filter>("all");
   const [logJob, setLogJob] = React.useState<Job | null>(null);
+  const backoff = useApp((s) => s.backoff);
+  const counting = !!backoff?.slow || jobs.some((j) => j.status === "queued" && j.retryAt != null);
+  const now = useNowSecs(counting);
+  const banner = backoffMessage(backoff, now);
 
   const active = jobs.filter(isActive);
   const queued = jobs.filter((j) => j.status === "queued");
@@ -430,6 +457,12 @@ export function DownloadsScreen() {
         </EmptyState>
       ) : (
         <>
+          {banner && (
+            <div className="mb-4 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5 text-sm">
+              <Snail className="size-4 shrink-0 text-warning" />
+              {banner}
+            </div>
+          )}
           <div className="mb-5 grid grid-cols-4 gap-3">
             <StatCard icon={Gauge} label="Speed" value={formatSpeed(speed)} accent="text-primary" />
             <StatCard
@@ -472,7 +505,7 @@ export function DownloadsScreen() {
           <div className="space-y-2">
             <AnimatePresence initial={false}>
               {visible.map((j) => (
-                <JobRow key={j.id} job={j} onLog={setLogJob} />
+                <JobRow key={j.id} job={j} now={now} onLog={setLogJob} />
               ))}
             </AnimatePresence>
             {visible.length === 0 && (
