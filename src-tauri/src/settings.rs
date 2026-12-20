@@ -14,6 +14,8 @@ pub struct Settings {
     pub aria2_connections: u32,
     /// e.g. "5M" or "500K"; empty/None means unlimited.
     pub rate_limit: Option<String>,
+    /// Automatic retries for a failed download, run from the back of the queue.
+    pub auto_retries: u32,
     pub theme: String,
     pub auto_update_ytdlp: bool,
     pub last_update_check: Option<i64>,
@@ -40,6 +42,7 @@ impl Default for Settings {
             use_aria2: true,
             aria2_connections: 16,
             rate_limit: None,
+            auto_retries: 2,
             theme: "dark".into(),
             auto_update_ytdlp: true,
             last_update_check: None,
@@ -60,6 +63,7 @@ impl Settings {
         self.max_concurrent = self.max_concurrent.clamp(1, 10);
         self.fragments = self.fragments.clamp(1, 32);
         self.aria2_connections = self.aria2_connections.clamp(1, 16);
+        self.auto_retries = self.auto_retries.min(5);
         if self.filename_template.trim().is_empty() {
             self.filename_template = Settings::default().filename_template;
         }
@@ -81,6 +85,7 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"maxConcurrent": 5}"#).unwrap();
         assert_eq!(s.max_concurrent, 5);
         assert_eq!(s.fragments, 8);
+        assert_eq!(s.auto_retries, 2);
         assert!(s.use_archive);
         assert!(s.auto_update_app);
     }
@@ -90,12 +95,14 @@ mod tests {
         let s = Settings {
             max_concurrent: 0,
             fragments: 100,
+            auto_retries: 9,
             rate_limit: Some("  ".into()),
             ..Default::default()
         }
         .normalized();
         assert_eq!(s.max_concurrent, 1);
         assert_eq!(s.fragments, 32);
+        assert_eq!(s.auto_retries, 5);
         assert_eq!(s.rate_limit, None);
     }
 }

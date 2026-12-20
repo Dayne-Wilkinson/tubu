@@ -280,6 +280,7 @@ export interface Settings {
   useAria2: boolean;
   aria2Connections: number;
   rateLimit: string | null;
+  autoRetries: number;
   theme: "dark" | "light" | "system" | string;
   autoUpdateYtdlp: boolean;
   lastUpdateCheck: number | null;
