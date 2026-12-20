@@ -1,0 +1,26 @@
+{
+  "_type": "video",
+  "id": "ccccccccccc",
+  "title": "Foreign Test Video",
+  "webpage_url": "https://www.youtube.com/watch?v=ccccccccccc",
+  "channel": "Test Channel",
+  "duration": 120,
+  "thumbnail": "https://i.ytimg.com/vi/ccccccccccc/maxresdefault.jpg",
+  "upload_date": "20240115",
+  "view_count": 1000,
+  "live_status": "not_live",
+  "language": "ja",
+  "formats": [
+    { "format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129, "filesize": 2000000, "format_note": "Japanese original (default), medium", "language": "ja", "language_preference": 10, "protocol": "https" },
+    { "format_id": "137", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "width": 1920, "height": 1080, "fps": 30, "tbr": 4000, "filesize": 60000000, "dynamic_range": "SDR", "protocol": "https" }
+  ],
+  "subtitles": {
+    "ja": [{ "ext": "vtt", "name": "Japanese" }]
+  },
+  "automatic_captions": {
+    "ja-orig": [{ "ext": "vtt", "name": "Japanese (Original)" }],
+    "ja": [{ "ext": "vtt", "name": "Japanese" }],
+    "en": [{ "ext": "vtt", "name": "English" }],
+    "fr": [{ "ext": "vtt", "name": "French" }]
+  }
+}

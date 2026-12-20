@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatBytes } from "@/lib/format";
-import { languageName, trackLanguage } from "@/lib/options";
+import { automaticCaptionLabel, languageName, trackLanguage } from "@/lib/options";
 import type { AudioFormat, DownloadOptions, Plan, SubtitleTrack, VideoInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -253,6 +253,9 @@ function SubChip({
     >
       <CheckMark checked={on} />
       <span className="truncate">{track.name || languageName(track.lang)}</span>
+      {automaticCaptionLabel(track) === "machine translation" && (
+        <span className="text-[10px] text-muted-foreground">Machine translation</span>
+      )}
       <span className="font-mono text-[10px] text-muted-foreground">{track.lang}</span>
     </button>
   );

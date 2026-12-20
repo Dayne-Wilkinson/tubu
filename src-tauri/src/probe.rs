@@ -681,6 +681,16 @@ mod tests {
     }
 
     #[test]
+    fn foreign_auto_english_is_not_original() {
+        let v = VideoInfo::from_raw(&load("video_foreign.json"));
+        let en = v.auto_captions.iter().find(|s| s.lang == "en").unwrap();
+        assert!(en.auto);
+        assert!(!en.is_original);
+        assert!(v.auto_captions.iter().any(|s| s.lang == "ja-orig" && s.is_original));
+        assert_eq!(v.subtitles.iter().map(|s| s.lang.as_str()).collect::<Vec<_>>(), vec!["ja"]);
+    }
+
+    #[test]
     fn groups_multi_audio_tracks() {
         let v = VideoInfo::from_raw(&load("video_multi_audio.json"));
         let keys: Vec<_> = v.audio_tracks.iter().map(|t| t.key.as_str()).collect();
