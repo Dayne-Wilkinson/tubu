@@ -19,6 +19,7 @@ use crate::paths::{AppPaths, sanitize_component};
 use crate::probe::{self, ProbeCache, Probed, VideoInfo};
 use crate::progress::{self, LineEvent, parse_line, postprocessor_label};
 use crate::recommend::{self, Plan, StreamPlan};
+use crate::retry::{self, Backoff, FailureKind, Waiting};
 use crate::store::{NewHistory, Store};
 use crate::tools::{ToolId, ToolManager};
 use crate::util;
@@ -110,10 +111,19 @@ pub struct Job {
     pub created_at: i64,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+    /// Run order among queued jobs; an automatic retry gets a new, higher number.
+    pub queue_seq: u64,
+    /// Automatic retries used so far.
+    pub retries: u32,
+    pub retry_limit: u32,
+    pub slow_mode: bool,
+    /// Epoch seconds before which an automatic retry won't start.
+    pub retry_at: Option<i64>,
+    pub failure: Option<FailureKind>,
 }
 
 impl Job {
-    fn new(id: u64, n: NewJob) -> Self {
+    fn new(id: u64, seq: u64, n: NewJob) -> Self {
         Job {
             id,
             title: n.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| n.url.clone()),
@@ -146,6 +156,12 @@ impl Job {
             created_at: util::now_secs(),
             started_at: None,
             finished_at: None,
+            queue_seq: seq,
+            retries: 0,
+            retry_limit: 0,
+            slow_mode: false,
+            retry_at: None,
+            failure: None,
         }
     }
 
@@ -157,6 +173,7 @@ impl Job {
         self.eta = None;
         self.throttled = false;
         self.finished_at = None;
+        self.retry_at = None;
         if !keep_progress {
             self.progress = 0.0;
             self.downloaded = 0;
@@ -184,6 +201,8 @@ struct Inner {
     controls: HashMap<u64, Control>,
     logs: HashMap<u64, VecDeque<String>>,
     next_id: u64,
+    next_seq: u64,
+    backoff: Backoff,
 }
 
 pub struct Queue {
@@ -208,6 +227,7 @@ impl Queue {
             app,
             inner: Mutex::new(Inner {
                 next_id: 1,
+                next_seq: 1,
                 ..Default::default()
             }),
             wake: Notify::new(),
@@ -219,8 +239,12 @@ impl Queue {
         let runner = q.clone();
         tauri::async_runtime::spawn(async move {
             loop {
-                runner.schedule();
-                runner.wake.notified().await;
+                match runner.schedule() {
+                    Some(wait) => {
+                        let _ = tokio::time::timeout(wait, runner.wake.notified()).await;
+                    }
+                    None => runner.wake.notified().await,
+                }
             }
         });
         q
@@ -263,6 +287,13 @@ impl Queue {
         self.inner.lock().unwrap().controls.get(&id).map(|c| c.wake.clone())
     }
 
+    fn take_seq(&self) -> u64 {
+        let mut inner = self.inner.lock().unwrap();
+        let seq = inner.next_seq;
+        inner.next_seq += 1;
+        seq
+    }
+
     // ----- public API -----
 
     pub fn add(&self, jobs: Vec<NewJob>) -> Vec<Job> {
@@ -272,7 +303,9 @@ impl Queue {
                 .map(|n| {
                     let id = inner.next_id;
                     inner.next_id += 1;
-                    let job = Job::new(id, n);
+                    let seq = inner.next_seq;
+                    inner.next_seq += 1;
+                    let job = Job::new(id, seq, n);
                     inner.jobs.push(job.clone());
                     job
                 })
@@ -333,9 +366,17 @@ impl Queue {
     }
 
     pub fn resume(&self, id: u64) {
+        let seq = self.take_seq();
         self.update(id, |j| {
             if matches!(j.status, JobStatus::Paused | JobStatus::Failed | JobStatus::Cancelled) {
                 let keep = j.status == JobStatus::Paused;
+                if !keep {
+                    j.queue_seq = seq;
+                    j.retries = 0;
+                    j.retry_limit = 0;
+                    j.slow_mode = false;
+                    j.failure = None;
+                }
                 j.reset_for_run(keep);
             }
         });
@@ -451,22 +492,21 @@ impl Queue {
 
     // ----- scheduling -----
 
-    fn schedule(self: &Arc<Self>) {
+    /// Starts whatever can run now and returns how long until a delayed retry or cooldown ends.
+    fn schedule(self: &Arc<Self>) -> Option<Duration> {
         let max = self.store.settings().map(|s| s.max_concurrent).unwrap_or(3) as usize;
-        let to_start: Vec<u64> = {
+        let now = util::now_secs();
+        let (to_start, wake_in) = {
             let mut inner = self.inner.lock().unwrap();
-            let mut running = inner.controls.len();
-            let mut starts = Vec::new();
-            let queued: Vec<u64> = inner
+            let waiting: Vec<Waiting> = inner
                 .jobs
                 .iter()
                 .filter(|j| j.status == JobStatus::Queued)
-                .map(|j| j.id)
+                .map(|j| Waiting { id: j.id, seq: j.queue_seq, retry_at: j.retry_at })
                 .collect();
-            for id in queued {
-                if running >= max {
-                    break;
-                }
+            let limit = inner.backoff.limit(max, now);
+            let starts = retry::pick_ready(&waiting, now, inner.controls.len(), limit);
+            for &id in &starts {
                 inner.controls.insert(
                     id,
                     Control {
@@ -479,17 +519,17 @@ impl Queue {
                 if let Some(j) = inner.jobs.iter_mut().find(|j| j.id == id) {
                     j.status = JobStatus::Probing;
                     j.stage = "Fetching video info".into();
-                    j.started_at = Some(util::now_secs());
+                    j.started_at = Some(now);
+                    j.retry_at = None;
                 }
-                running += 1;
-                starts.push(id);
             }
-            starts
+            (starts, retry::next_wake(&waiting, inner.backoff.cooldown_until, now))
         };
         for id in to_start {
             let q = self.clone();
             tauri::async_runtime::spawn(async move { q.run_job(id).await });
         }
+        wake_in.map(|secs| Duration::from_secs(secs.max(1) as u64))
     }
 
     async fn run_job(self: Arc<Self>, id: u64) {
