@@ -25,6 +25,8 @@ pub struct ArgsContext<'a> {
     pub rate_limit: Option<&'a str>,
     pub archive: Option<&'a Path>,
     pub print_file: &'a Path,
+    /// Gentler settings for retries and while YouTube is rate-limiting: one connection, no aria2c.
+    pub slow: bool,
 }
 
 fn path_str(p: &Path) -> String {
@@ -132,8 +134,25 @@ pub fn build_args(ctx: &ArgsContext, plan: &Plan, opts: &DownloadOptions) -> Vec
         push(&["--no-mtime"]);
     }
 
-    push(&["-N", &ctx.fragments.max(1).to_string()]);
-    if let Some(n) = ctx.aria2_connections {
+    let fragments = if ctx.slow { 1 } else { ctx.fragments.max(1) };
+    push(&["-N", &fragments.to_string()]);
+    if ctx.slow {
+        push(&[
+            "--http-chunk-size",
+            "10M",
+            "--retries",
+            "20",
+            "--fragment-retries",
+            "20",
+            "--retry-sleep",
+            "exp=1:30",
+            "--retry-sleep",
+            "fragment:exp=1:30",
+            "--sleep-requests",
+            "1",
+        ]);
+    }
+    if let Some(n) = ctx.aria2_connections.filter(|_| !ctx.slow) {
         let n = n.clamp(1, 16);
         push(&[
             "--downloader",
@@ -232,6 +251,7 @@ mod tests {
             rate_limit: None,
             archive: Some(&p.archive),
             print_file: &p.print,
+            slow: false,
         }
     }
 
@@ -264,6 +284,29 @@ mod tests {
         assert!(args.iter().any(|a| a.starts_with("download:[tubu]{")));
         assert_eq!(args[args.len() - 2], "--");
         assert_eq!(args.last().unwrap(), "https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    }
+
+    #[test]
+    fn slow_mode_uses_one_gentle_connection() {
+        let i = info("video_basic.json");
+        let opts = DownloadOptions::default();
+        let p = plan(&i, &opts).unwrap();
+        let paths = paths();
+        let mut c = ctx(&paths, true);
+        c.slow = true;
+        let args = build_args(&c, &p, &opts);
+        assert!(has_pair(&args, "-N", "1"));
+        assert!(!args.contains(&"--downloader".to_string()));
+        assert!(has_pair(&args, "--http-chunk-size", "10M"));
+        assert!(has_pair(&args, "--retries", "20"));
+        assert!(has_pair(&args, "--fragment-retries", "20"));
+        assert!(has_pair(&args, "--retry-sleep", "exp=1:30"));
+        assert!(has_pair(&args, "--retry-sleep", "fragment:exp=1:30"));
+        assert!(has_pair(&args, "--sleep-requests", "1"));
+
+        let normal = build_args(&ctx(&paths, false), &p, &opts);
+        assert!(has_pair(&normal, "-N", "8"));
+        assert!(!normal.contains(&"--http-chunk-size".to_string()));
     }
 
     #[test]

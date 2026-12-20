@@ -623,6 +623,7 @@ impl Queue {
                 rate_limit: settings.rate_limit.as_deref(),
                 archive: archive.as_deref(),
                 print_file: &print_file,
+                slow: false,
             };
             let argv = args::build_args(&ctx, &plan, &job.options);
             self.log(id, format!("$ yt-dlp {}", argv.join(" ")));
