@@ -87,6 +87,7 @@ async fn probes_and_downloads_everything_mkv() {
             rate_limit: None,
             archive: None,
             print_file: &print_file,
+            slow: false,
         };
         let argv = args::build_args(&ctx, &plan, &opts);
         let ytdlp = mgr.locate(ToolId::YtDlp).unwrap();

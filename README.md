@@ -51,4 +51,5 @@ GitHub Actions (`.github/workflows/build.yml`) runs lint, type checks and tests 
   - `probe.rs`, `recommend.rs`: metadata parsing and stream selection.
   - `args.rs`: yt-dlp command builder.
   - `queue.rs`, `progress.rs`: download queue and progress parsing.
+  - `retry.rs`: failure classification, automatic retries and rate-limit backoff.
   - `store.rs`: SQLite presets, history and settings.

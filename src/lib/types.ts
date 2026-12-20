@@ -176,6 +176,9 @@ export type JobStatus =
   | "failed"
   | "cancelled";
 
+export type FailureKind =
+  "rateLimited" | "network" | "postProcess" | "permanent" | "local" | "unknown";
+
 export interface PlaylistRef {
   id: string | null;
   title: string;
@@ -227,6 +230,21 @@ export interface Job {
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+  /** Run order among queued jobs; automatic retries move to the back. */
+  queueSeq: number;
+  retries: number;
+  retryLimit: number;
+  slowMode: boolean;
+  /** Epoch seconds before which an automatic retry won't start. */
+  retryAt: number | null;
+  failure: FailureKind | null;
+}
+
+export interface Backoff {
+  /** Epoch seconds until which no new downloads start. */
+  cooldownUntil: number | null;
+  /** One download at a time, in slow mode, until a few succeed. */
+  slow: boolean;
 }
 
 export interface HistoryEntry {
@@ -280,6 +298,7 @@ export interface Settings {
   useAria2: boolean;
   aria2Connections: number;
   rateLimit: string | null;
+  autoRetries: number;
   theme: "dark" | "light" | "system" | string;
   autoUpdateYtdlp: boolean;
   lastUpdateCheck: number | null;

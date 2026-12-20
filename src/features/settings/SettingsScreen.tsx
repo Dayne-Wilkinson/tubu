@@ -294,6 +294,17 @@ export function SettingsScreen() {
             className="w-36 font-mono"
           />
         </FieldRow>
+        <FieldRow
+          label="Automatic retries"
+          hint="Failed downloads go to the back of the queue and retry in a slower, safer mode"
+        >
+          <Stepper
+            value={settings.autoRetries}
+            min={0}
+            max={5}
+            onChange={(autoRetries) => set({ autoRetries })}
+          />
+        </FieldRow>
       </Section>
 
       <Section

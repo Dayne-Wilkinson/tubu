@@ -19,6 +19,7 @@ use crate::paths::{AppPaths, sanitize_component};
 use crate::probe::{self, ProbeCache, Probed, VideoInfo};
 use crate::progress::{self, LineEvent, parse_line, postprocessor_label};
 use crate::recommend::{self, Plan, StreamPlan};
+use crate::retry::{self, Backoff, FailureKind, Waiting};
 use crate::store::{NewHistory, Store};
 use crate::tools::{ToolId, ToolManager};
 use crate::util;
@@ -28,6 +29,7 @@ const EMIT_INTERVAL: Duration = Duration::from_millis(250);
 const THROTTLE_SPEED: f64 = 150.0 * 1024.0;
 const THROTTLE_RECOVER: f64 = 400.0 * 1024.0;
 const THROTTLE_AFTER: Duration = Duration::from_secs(8);
+const ARIA2_MARKER: &str = ".aria2-used";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,10 +112,19 @@ pub struct Job {
     pub created_at: i64,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+    /// Run order among queued jobs; an automatic retry gets a new, higher number.
+    pub queue_seq: u64,
+    /// Automatic retries used so far.
+    pub retries: u32,
+    pub retry_limit: u32,
+    pub slow_mode: bool,
+    /// Epoch seconds before which an automatic retry won't start.
+    pub retry_at: Option<i64>,
+    pub failure: Option<FailureKind>,
 }
 
 impl Job {
-    fn new(id: u64, n: NewJob) -> Self {
+    fn new(id: u64, seq: u64, n: NewJob) -> Self {
         Job {
             id,
             title: n.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| n.url.clone()),
@@ -146,6 +157,12 @@ impl Job {
             created_at: util::now_secs(),
             started_at: None,
             finished_at: None,
+            queue_seq: seq,
+            retries: 0,
+            retry_limit: 0,
+            slow_mode: false,
+            retry_at: None,
+            failure: None,
         }
     }
 
@@ -157,6 +174,7 @@ impl Job {
         self.eta = None;
         self.throttled = false;
         self.finished_at = None;
+        self.retry_at = None;
         if !keep_progress {
             self.progress = 0.0;
             self.downloaded = 0;
@@ -184,6 +202,8 @@ struct Inner {
     controls: HashMap<u64, Control>,
     logs: HashMap<u64, VecDeque<String>>,
     next_id: u64,
+    next_seq: u64,
+    backoff: Backoff,
 }
 
 pub struct Queue {
@@ -208,6 +228,7 @@ impl Queue {
             app,
             inner: Mutex::new(Inner {
                 next_id: 1,
+                next_seq: 1,
                 ..Default::default()
             }),
             wake: Notify::new(),
@@ -219,8 +240,12 @@ impl Queue {
         let runner = q.clone();
         tauri::async_runtime::spawn(async move {
             loop {
-                runner.schedule();
-                runner.wake.notified().await;
+                match runner.schedule() {
+                    Some(wait) => {
+                        let _ = tokio::time::timeout(wait, runner.wake.notified()).await;
+                    }
+                    None => runner.wake.notified().await,
+                }
             }
         });
         q
@@ -263,6 +288,29 @@ impl Queue {
         self.inner.lock().unwrap().controls.get(&id).map(|c| c.wake.clone())
     }
 
+    fn take_seq(&self) -> u64 {
+        let mut inner = self.inner.lock().unwrap();
+        let seq = inner.next_seq;
+        inner.next_seq += 1;
+        seq
+    }
+
+    pub fn backoff(&self) -> Backoff {
+        self.inner.lock().unwrap().backoff.clone()
+    }
+
+    fn update_backoff(&self, f: impl FnOnce(&mut Backoff)) {
+        let changed = {
+            let mut inner = self.inner.lock().unwrap();
+            let before = inner.backoff.clone();
+            f(&mut inner.backoff);
+            (inner.backoff != before).then(|| inner.backoff.clone())
+        };
+        if let Some(b) = changed {
+            let _ = self.app.emit("queue://backoff", &b);
+        }
+    }
+
     // ----- public API -----
 
     pub fn add(&self, jobs: Vec<NewJob>) -> Vec<Job> {
@@ -272,7 +320,9 @@ impl Queue {
                 .map(|n| {
                     let id = inner.next_id;
                     inner.next_id += 1;
-                    let job = Job::new(id, n);
+                    let seq = inner.next_seq;
+                    inner.next_seq += 1;
+                    let job = Job::new(id, seq, n);
                     inner.jobs.push(job.clone());
                     job
                 })
@@ -324,7 +374,7 @@ impl Queue {
     pub fn pause(&self, id: u64) {
         if !self.request_stop(id, StopReason::Pause) {
             self.update(id, |j| {
-                if j.status == JobStatus::Queued {
+                if j.status == JobStatus::Queued || j.status.is_active() {
                     j.status = JobStatus::Paused;
                     j.stage = "Paused".into();
                 }
@@ -333,9 +383,17 @@ impl Queue {
     }
 
     pub fn resume(&self, id: u64) {
+        let seq = self.take_seq();
         self.update(id, |j| {
             if matches!(j.status, JobStatus::Paused | JobStatus::Failed | JobStatus::Cancelled) {
                 let keep = j.status == JobStatus::Paused;
+                if !keep {
+                    j.queue_seq = seq;
+                    j.retries = 0;
+                    j.retry_limit = 0;
+                    j.slow_mode = false;
+                    j.failure = None;
+                }
                 j.reset_for_run(keep);
             }
         });
@@ -345,7 +403,7 @@ impl Queue {
     pub fn cancel(&self, id: u64) {
         if !self.request_stop(id, StopReason::Cancel) {
             let cancelled = self.update(id, |j| {
-                if matches!(j.status, JobStatus::Queued | JobStatus::Paused) {
+                if matches!(j.status, JobStatus::Queued | JobStatus::Paused) || j.status.is_active() {
                     j.status = JobStatus::Cancelled;
                     j.stage = "Cancelled".into();
                     j.speed = None;
@@ -451,22 +509,21 @@ impl Queue {
 
     // ----- scheduling -----
 
-    fn schedule(self: &Arc<Self>) {
+    /// Starts whatever can run now and returns how long until a delayed retry or cooldown ends.
+    fn schedule(self: &Arc<Self>) -> Option<Duration> {
         let max = self.store.settings().map(|s| s.max_concurrent).unwrap_or(3) as usize;
-        let to_start: Vec<u64> = {
+        let now = util::now_secs();
+        let (to_start, wake_in) = {
             let mut inner = self.inner.lock().unwrap();
-            let mut running = inner.controls.len();
-            let mut starts = Vec::new();
-            let queued: Vec<u64> = inner
+            let waiting: Vec<Waiting> = inner
                 .jobs
                 .iter()
                 .filter(|j| j.status == JobStatus::Queued)
-                .map(|j| j.id)
+                .map(|j| Waiting { id: j.id, seq: j.queue_seq, retry_at: j.retry_at })
                 .collect();
-            for id in queued {
-                if running >= max {
-                    break;
-                }
+            let limit = inner.backoff.limit(max, now);
+            let starts = retry::pick_ready(&waiting, now, inner.controls.len(), limit);
+            for &id in &starts {
                 inner.controls.insert(
                     id,
                     Control {
@@ -479,17 +536,17 @@ impl Queue {
                 if let Some(j) = inner.jobs.iter_mut().find(|j| j.id == id) {
                     j.status = JobStatus::Probing;
                     j.stage = "Fetching video info".into();
-                    j.started_at = Some(util::now_secs());
+                    j.started_at = Some(now);
+                    j.retry_at = None;
                 }
-                running += 1;
-                starts.push(id);
             }
-            starts
+            (starts, retry::next_wake(&waiting, inner.backoff.cooldown_until, now))
         };
         for id in to_start {
             let q = self.clone();
             tauri::async_runtime::spawn(async move { q.run_job(id).await });
         }
+        wake_in.map(|secs| Duration::from_secs(secs.max(1) as u64))
     }
 
     async fn run_job(self: Arc<Self>, id: u64) {
@@ -521,24 +578,81 @@ impl Queue {
                     j.finished_at = Some(now);
                 });
             }
-            (None, Ok(())) => {}
-            (None, Err(e)) => {
-                let msg = format!("{e:#}");
-                log::warn!("job {id} failed: {msg}");
+            (None, Ok(())) => {
+                if self.list().iter().any(|j| j.id == id && j.status == JobStatus::Completed && !j.skipped) {
+                    self.update_backoff(|b| b.on_success(now));
+                }
+            }
+            (None, Err(e)) => self.handle_failure(id, format!("{e:#}"), now),
+        }
+        if remove_after {
+            self.remove_now(id);
+        }
+        self.wake.notify_one();
+    }
+
+    fn handle_failure(&self, id: u64, msg: String, now: i64) {
+        log::warn!("job {id} failed: {msg}");
+        let kind = retry::classify(&msg);
+        if kind == FailureKind::RateLimited {
+            self.update_backoff(|b| b.on_rate_limited(now));
+        }
+        let max = self.store.settings().map(|s| s.auto_retries).unwrap_or(0);
+        let Some(job) = self.list().into_iter().find(|j| j.id == id) else {
+            return;
+        };
+        if matches!(job.status, JobStatus::Paused | JobStatus::Cancelled) {
+            return;
+        }
+        match retry::plan_retry(kind, job.retries, max) {
+            Some(plan) => {
+                if plan.clean {
+                    let _ = std::fs::remove_dir_all(self.paths.job_temp_dir(id));
+                }
+                self.probes.invalidate(&job.url);
+                let seq = self.take_seq();
+                let attempt = job.retries + 1;
+                self.log(
+                    id,
+                    format!("Failed ({kind:?}); retrying automatically in {}s ({attempt} of {})", plan.delay, plan.limit),
+                );
                 self.update(id, |j| {
+                    if matches!(j.status, JobStatus::Paused | JobStatus::Cancelled) {
+                        return;
+                    }
+                    j.status = JobStatus::Queued;
+                    j.stage = format!("Waiting to retry ({attempt} of {})", plan.limit);
+                    j.error = Some(msg);
+                    j.failure = Some(kind);
+                    j.retries = attempt;
+                    j.retry_limit = plan.limit;
+                    j.slow_mode |= plan.slow;
+                    j.retry_at = Some(now + plan.delay);
+                    j.queue_seq = seq;
+                    j.speed = None;
+                    j.eta = None;
+                    j.throttled = false;
+                    j.progress = 0.0;
+                    j.downloaded = 0;
+                    j.stream_index = 0;
+                    j.stream_label = None;
+                });
+            }
+            None => {
+                self.update(id, |j| {
+                    if matches!(j.status, JobStatus::Paused | JobStatus::Cancelled) {
+                        return;
+                    }
                     j.status = JobStatus::Failed;
                     j.stage = "Failed".into();
                     j.error = Some(msg);
+                    j.failure = Some(kind);
                     j.speed = None;
                     j.eta = None;
                     j.finished_at = Some(now);
                 });
             }
         }
-        if remove_after {
-            self.remove_now(id);
-        }
-        self.wake.notify_one();
     }
 
     async fn probe_cancellable(&self, id: u64, url: &str, fresh: bool) -> Result<Option<Probed>> {
@@ -575,14 +689,15 @@ impl Queue {
         std::fs::create_dir_all(&output_dir)
             .map_err(|e| anyhow!("can't create {}: {e}", output_dir.display()))?;
         let temp_dir = self.paths.job_temp_dir(id);
-        std::fs::create_dir_all(&temp_dir)?;
         let print_file = temp_dir.join("filepath.txt");
 
         let template = match &job.playlist {
             Some(pl) => args::playlist_template(pl.index, pl.total, settings.playlist_numbering, &settings.filename_template),
             None => settings.filename_template.clone(),
         };
-        let mut aria2 = (settings.use_aria2 && self.tools.locate(ToolId::Aria2).is_some()).then_some(settings.aria2_connections);
+        let slow = job.slow_mode || self.inner.lock().unwrap().backoff.slow;
+        let mut aria2 =
+            (!slow && settings.use_aria2 && self.tools.locate(ToolId::Aria2).is_some()).then_some(settings.aria2_connections);
         let mut refreshed = false;
         let mut extra_warnings: Vec<String> = Vec::new();
         let ffmpeg_dir = self.tools.locate(ToolId::Ffmpeg).and_then(|p| p.parent().map(Path::to_path_buf));
@@ -604,8 +719,10 @@ impl Queue {
                 j.stream_count = plan.streams.len().max(1);
                 j.status = JobStatus::Downloading;
                 j.stage = "Starting download".into();
+                j.slow_mode = slow;
             });
 
+            prepare_temp_dir(&temp_dir, aria2.is_some())?;
             let _ = std::fs::remove_file(&print_file);
             let input = if probe::info_path_ok(&probed) {
                 Input::InfoJson(&probed.info_path)
@@ -623,6 +740,7 @@ impl Queue {
                 rate_limit: settings.rate_limit.as_deref(),
                 archive: archive.as_deref(),
                 print_file: &print_file,
+                slow,
             };
             let argv = args::build_args(&ctx, &plan, &job.options);
             self.log(id, format!("$ yt-dlp {}", argv.join(" ")));
@@ -697,6 +815,8 @@ impl Queue {
             j.speed = None;
             j.eta = None;
             j.throttled = false;
+            j.error = None;
+            j.failure = None;
             j.output_path = output_path;
             j.file_size = file_size;
             if let Some(size) = file_size {
@@ -863,6 +983,20 @@ impl Queue {
             Ok(RunResult::Failed(msg))
         }
     }
+}
+
+/// aria2c and yt-dlp's own downloader leave incompatible partial files, so a run that
+/// stops using aria2c starts from an empty temp folder.
+fn prepare_temp_dir(dir: &Path, aria2: bool) -> std::io::Result<()> {
+    let marker = dir.join(ARIA2_MARKER);
+    if !aria2 && marker.exists() {
+        std::fs::remove_dir_all(dir)?;
+    }
+    std::fs::create_dir_all(dir)?;
+    if aria2 {
+        std::fs::write(&marker, b"")?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1081,5 +1215,23 @@ mod tests {
         assert!(JobStatus::Downloading.is_active());
         assert!(!JobStatus::Paused.is_active());
         assert!(JobStatus::Failed.is_finished());
+    }
+
+    #[test]
+    fn switching_away_from_aria2_clears_partials() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("job-1");
+        prepare_temp_dir(&dir, true).unwrap();
+        std::fs::write(dir.join("a.f401.mp4"), b"partial").unwrap();
+        prepare_temp_dir(&dir, true).unwrap();
+        assert!(dir.join("a.f401.mp4").exists());
+
+        prepare_temp_dir(&dir, false).unwrap();
+        assert!(dir.is_dir());
+        assert!(!dir.join("a.f401.mp4").exists());
+
+        std::fs::write(dir.join("a.f401.mp4.part"), b"partial").unwrap();
+        prepare_temp_dir(&dir, false).unwrap();
+        assert!(dir.join("a.f401.mp4.part").exists());
     }
 }

@@ -1,7 +1,16 @@
 import { create } from "zustand";
 import { toast } from "sonner";
 import { api, errorMessage, events } from "@/lib/ipc";
-import type { AppInfo, Job, Preset, Settings, ToolId, ToolProgress, ToolStatus } from "@/lib/types";
+import type {
+  AppInfo,
+  Backoff,
+  Job,
+  Preset,
+  Settings,
+  ToolId,
+  ToolProgress,
+  ToolStatus,
+} from "@/lib/types";
 
 export type View = "add" | "downloads" | "history" | "presets" | "settings";
 
@@ -14,6 +23,7 @@ interface AppState {
   toolProgress: Partial<Record<ToolId, ToolProgress>>;
   installing: boolean;
   jobs: Job[];
+  backoff: Backoff | null;
   presets: Preset[];
   view: View;
   /** URL handed to the Add screen from elsewhere (history re-download, etc.). */
@@ -48,6 +58,7 @@ export const useApp = create<AppState>((set, get) => ({
   toolProgress: {},
   installing: false,
   jobs: [],
+  backoff: null,
   presets: [],
   view: "add",
   pendingUrl: null,
@@ -59,6 +70,7 @@ export const useApp = create<AppState>((set, get) => ({
       await Promise.all([
         events.onJobUpdate((job) => set((s) => ({ jobs: upsert(s.jobs, job) }))),
         events.onJobRemoved((id) => set((s) => ({ jobs: s.jobs.filter((j) => j.id !== id) }))),
+        events.onBackoff((backoff) => set({ backoff })),
         events.onToolProgress((p) =>
           set((s) => ({ toolProgress: { ...s.toolProgress, [p.tool]: p } })),
         ),
@@ -67,14 +79,15 @@ export const useApp = create<AppState>((set, get) => ({
           void get().refreshTools();
         }),
       ]);
-      const [info, settings, tools, jobs, presets] = await Promise.all([
+      const [info, settings, tools, jobs, presets, backoff] = await Promise.all([
         api.appInfo(),
         api.getSettings(),
         api.toolsStatus(),
         api.listJobs(),
         api.listPresets(),
+        api.queueBackoff(),
       ]);
-      set({ info, settings, tools, jobs, presets, ready: true });
+      set({ info, settings, tools, jobs, presets, backoff, ready: true });
     } catch (e) {
       set({ initError: errorMessage(e), ready: true });
     }
