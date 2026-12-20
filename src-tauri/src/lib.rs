@@ -7,6 +7,7 @@ pub mod probe;
 pub mod progress;
 pub mod queue;
 pub mod recommend;
+pub mod retry;
 pub mod settings;
 pub mod store;
 pub mod tools;
