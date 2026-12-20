@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { defaultOptions, genericOptions, hasOverrides, heightLabel, languageName } from "./options";
+import {
+  automaticCaptionLabel,
+  defaultOptions,
+  genericOptions,
+  hasOverrides,
+  heightLabel,
+  languageName,
+} from "./options";
 
 describe("options helpers", () => {
   it("defaults to the everything profile", () => {
@@ -25,5 +32,11 @@ describe("options helpers", () => {
     expect(languageName("und")).toBe("Unknown language");
     expect(languageName("en-orig")).toMatch(/English/);
     expect(languageName(null)).toBe("Unknown language");
+  });
+
+  it("labels translated captions as machine translations", () => {
+    expect(automaticCaptionLabel({ auto: true, isOriginal: true })).toBe("auto");
+    expect(automaticCaptionLabel({ auto: true, isOriginal: false })).toBe("machine translation");
+    expect(automaticCaptionLabel({ auto: false, isOriginal: false })).toBeNull();
   });
 });

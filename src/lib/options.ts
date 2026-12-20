@@ -91,6 +91,12 @@ const displayNames = (() => {
   }
 })();
 
+/** Label for an automatic caption. Uploaded subtitles have no automatic label. */
+export function automaticCaptionLabel(track: { auto: boolean; isOriginal: boolean }): string | null {
+  if (!track.auto) return null;
+  return track.isOriginal ? "auto" : "machine translation";
+}
+
 /** "en-US" → "English (United States)"; falls back to the raw code. */
 export function languageName(code: string | null | undefined): string {
   if (!code || code === "und") return "Unknown language";

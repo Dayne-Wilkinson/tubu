@@ -27,7 +27,7 @@ import { CUSTOM_PRESET, PresetPicker, SavePresetButton } from "@/features/option
 import { TrackEditor } from "./TrackEditor";
 import { api, errorMessage } from "@/lib/ipc";
 import { formatBytes, formatCount, formatDuration, formatUploadDate } from "@/lib/format";
-import { genericOptions, hasOverrides, languageName, trackLanguage } from "@/lib/options";
+import { automaticCaptionLabel, genericOptions, hasOverrides, languageName, trackLanguage } from "@/lib/options";
 import type { DownloadOptions, Plan, VideoInfo } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { cn } from "@/lib/utils";
@@ -130,12 +130,16 @@ export function PlanSummary({ plan, video }: { plan: Plan; video: VideoInfo }) {
       {subs.length > 0 && (
         <StreamLine icon={Captions}>
           <span className="flex flex-wrap gap-1">
-            {subs.slice(0, 12).map((l) => (
-              <Badge key={l} variant="secondary" className="font-normal">
-                {languageName(l)}
-                {autoSet.has(l) ? " (auto)" : ""}
-              </Badge>
-            ))}
+            {subs.slice(0, 12).map((l) => {
+              const autoTrack = video.autoCaptions.find((s) => s.lang === l);
+              const kind = autoTrack ? automaticCaptionLabel(autoTrack) : autoSet.has(l) ? "auto" : null;
+              return (
+                <Badge key={l} variant="secondary" className="font-normal">
+                  {languageName(l)}
+                  {kind ? ` (${kind})` : ""}
+                </Badge>
+              );
+            })}
             {subs.length > 12 && <Badge variant="outline">+{subs.length - 12} more</Badge>}
           </span>
         </StreamLine>

@@ -303,7 +303,7 @@ fn select_subtitles(info: &VideoInfo, opts: &DownloadOptions) -> (Vec<String>, V
         },
     };
 
-    let auto: Vec<String> = match &opts.auto_subtitle_langs {
+    let mut auto: Vec<String> = match &opts.auto_subtitle_langs {
         Some(langs) => langs
             .iter()
             .filter(|l| info.auto_captions.iter().any(|s| &s.lang == *l))
@@ -326,7 +326,53 @@ fn select_subtitles(info: &VideoInfo, opts: &DownloadOptions) -> (Vec<String>, V
             }
         },
     };
+    if opts.subtitle_langs.is_none() && opts.auto_subtitle_langs.is_none() {
+        if let Some(lang) = english_translation_fallback(info, opts, &manual, &auto) {
+            auto.push(lang);
+        }
+    }
     (manual, auto)
+}
+
+/// YouTube's auto-translated English track, used only when no uploaded English subtitle exists.
+fn english_translation_fallback(
+    info: &VideoInfo,
+    opts: &DownloadOptions,
+    manual: &[String],
+    auto: &[String],
+) -> Option<String> {
+    let wants_english = match opts.subtitles.kind {
+        TrackSelectionKind::All => true,
+        TrackSelectionKind::Languages => opts.subtitles.languages.iter().any(|l| lang_matches(l, "en")),
+        TrackSelectionKind::None | TrackSelectionKind::Original => false,
+    };
+    if !wants_english || manual.iter().any(|l| lang_matches(l, "en")) {
+        return None;
+    }
+    if auto.iter().any(|l| lang_matches(l, "en")) {
+        return None;
+    }
+    let original = info
+        .auto_captions
+        .iter()
+        .find(|s| s.is_original)
+        .map(|s| s.lang.as_str())
+        .or(info.language.as_deref())?;
+    if lang_matches(original, "en") {
+        return None;
+    }
+    let mut translated: Vec<&crate::probe::SubtitleTrack> = info
+        .auto_captions
+        .iter()
+        .filter(|s| {
+            s.auto
+                && !s.is_original
+                && lang_matches(&s.lang, "en")
+                && !lang_matches(&s.lang, original)
+        })
+        .collect();
+    translated.sort_by_key(|s| (s.lang != "en", s.lang.clone()));
+    translated.first().map(|s| s.lang.clone())
 }
 
 pub fn format_spec(mode: Mode, video: Option<&VideoFormat>, audio: &[AudioFormat]) -> String {
@@ -529,6 +575,77 @@ mod tests {
         let p = plan(&info, &opts).unwrap();
         assert!(p.subtitle_langs.is_empty());
         assert_eq!(p.auto_subtitle_langs, vec!["en-orig"]);
+    }
+
+    #[test]
+    fn foreign_video_falls_back_to_translated_english() {
+        let info = load("video_foreign.json");
+        let p = plan(&info, &DownloadOptions::default()).unwrap();
+        assert_eq!(p.subtitle_langs, vec!["ja"]);
+        assert_eq!(p.auto_subtitle_langs, vec!["en"]);
+        assert!(p.summary.contains("2 subtitles"));
+    }
+
+    #[test]
+    fn uploaded_english_is_preferred_over_auto_translation() {
+        let mut info = load("video_foreign.json");
+        info.subtitles.push(crate::probe::SubtitleTrack {
+            lang: "en-US".into(),
+            name: Some("English".into()),
+            auto: false,
+            is_original: false,
+            exts: vec!["vtt".into()],
+        });
+        let p = plan(&info, &DownloadOptions::default()).unwrap();
+        assert!(p.subtitle_langs.iter().any(|l| l == "en-US"));
+        assert!(!p.auto_subtitle_langs.iter().any(|l| l == "en"));
+    }
+
+    #[test]
+    fn english_language_request_falls_back_when_upload_is_missing() {
+        let info = load("video_foreign.json");
+        let opts = DownloadOptions {
+            subtitles: TrackSelection { kind: TrackSelectionKind::Languages, languages: vec!["en".into()] },
+            ..Default::default()
+        };
+        let p = plan(&info, &opts).unwrap();
+        assert!(p.subtitle_langs.is_empty());
+        assert!(p.auto_subtitle_langs.iter().any(|l| l == "en"));
+        assert!(!p.auto_subtitle_langs.iter().any(|l| l == "fr"));
+    }
+
+    #[test]
+    fn non_english_language_request_does_not_add_translation() {
+        let info = load("video_foreign.json");
+        let opts = DownloadOptions {
+            subtitles: TrackSelection { kind: TrackSelectionKind::Languages, languages: vec!["ja".into()] },
+            ..Default::default()
+        };
+        let p = plan(&info, &opts).unwrap();
+        assert_eq!(p.subtitle_langs, vec!["ja"]);
+        assert!(p.auto_subtitle_langs.is_empty());
+    }
+
+    #[test]
+    fn english_video_does_not_treat_auto_english_as_a_translation() {
+        let mut info = load("video_basic.json");
+        info.subtitles.clear();
+        let p = plan(&info, &DownloadOptions::default()).unwrap();
+        assert!(p.subtitle_langs.is_empty());
+        assert_eq!(p.auto_subtitle_langs, vec!["en-orig"]);
+    }
+
+    #[test]
+    fn explicit_subtitle_picks_skip_the_english_fallback() {
+        let info = load("video_foreign.json");
+        let opts = DownloadOptions {
+            subtitle_langs: Some(vec!["ja".into()]),
+            auto_subtitle_langs: Some(vec![]),
+            ..Default::default()
+        };
+        let p = plan(&info, &opts).unwrap();
+        assert_eq!(p.subtitle_langs, vec!["ja"]);
+        assert!(p.auto_subtitle_langs.is_empty());
     }
 
     #[test]

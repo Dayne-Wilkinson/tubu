@@ -343,6 +343,18 @@ mod tests {
     }
 
     #[test]
+    fn foreign_video_downloads_translated_english() {
+        let i = info("video_foreign.json");
+        let opts = DownloadOptions::default();
+        let p = plan(&i, &opts).unwrap();
+        let paths = paths();
+        let args = build_args(&ctx(&paths, false), &p, &opts);
+        assert!(args.contains(&"--write-subs".to_string()));
+        assert!(args.contains(&"--write-auto-subs".to_string()));
+        assert!(has_pair(&args, "--sub-langs", "ja,en"));
+    }
+
+    #[test]
     fn auto_only_embed_writes_auto_subs() {
         let i = info("video_basic.json");
         let opts = DownloadOptions {
