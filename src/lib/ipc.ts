@@ -4,6 +4,7 @@ import type {
   AppInfo,
   AppUpdate,
   AppUpdateProgress,
+  Backoff,
   DownloadOptions,
   HistoryEntry,
   Job,
@@ -44,6 +45,7 @@ export const api = {
   pauseAll: () => invoke<void>("pause_all"),
   resumeAll: () => invoke<void>("resume_all"),
   jobLog: (id: number) => invoke<string[]>("job_log", { id }),
+  queueBackoff: () => invoke<Backoff>("queue_backoff"),
 
   listPresets: () => invoke<Preset[]>("list_presets"),
   savePreset: (id: string | null, name: string, description: string, options: DownloadOptions) =>
@@ -79,6 +81,8 @@ export const events = {
     listen<Job>("jobs://update", (e) => cb(e.payload)),
   onJobRemoved: (cb: (id: number) => void): Promise<UnlistenFn> =>
     listen<number>("jobs://removed", (e) => cb(e.payload)),
+  onBackoff: (cb: (b: Backoff) => void): Promise<UnlistenFn> =>
+    listen<Backoff>("queue://backoff", (e) => cb(e.payload)),
   onToolProgress: (cb: (p: ToolProgress) => void): Promise<UnlistenFn> =>
     listen<ToolProgress>("tools://progress", (e) => cb(e.payload)),
   onToolUpdated: (cb: (u: ToolUpdated) => void): Promise<UnlistenFn> =>
