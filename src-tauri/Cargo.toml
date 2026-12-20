@@ -1,6 +1,6 @@
 [package]
 name = "tubu"
-version = "0.3.0"
+version = "0.3.1"
 description = "Tubu - a fast, rich YouTube downloader"
 authors = ["Dayne Wilkinson"]
 edition = "2024"
